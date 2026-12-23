@@ -896,7 +896,9 @@ function buildPortfolioTabs() {
   }
   const WL = '👀 Watchlist';
   const snapNames = new Set(allHoldings.filter(h => h.is_snapshot).map(h => h.portfolio_name));
-  const sorted = Array.from(portfolios).filter(p => p !== WL && !snapNames.has(p)).sort();
+  const UNTAGGED = 'Nicht zugeordnet';  // wie UNTAGGED_TAB in sync.py
+  const sorted = Array.from(portfolios).filter(p => p !== WL && p !== UNTAGGED && !snapNames.has(p)).sort();
+  if (portfolios.has(UNTAGGED)) sorted.push(UNTAGGED);
   sorted.push(...snapNames);  // Snapshots hinter den echten Portfolios
   sorted.push(WL);   // Watchlist-Tab immer anzeigen (auch wenn leer) — sonst kein Weg zum Hinzufügen
   console.log('Found portfolios:', sorted);

@@ -18,6 +18,8 @@ DB_PATH = DATA_DIR / "portfolio.db"
 CONFIG_PATH = DATA_DIR / "config.json"
 OLD_CONFIG_PATH = BASE_DIR / "config.json"  # alter Ort — nur zum Migrieren
 MCP_BASE = "https://mcp.parqet.com"
+CONNECT_BASE = "https://connect.parqet.com"
+UNTAGGED_TAB = "Nicht zugeordnet"
 
 
 def load_config() -> dict:
@@ -199,6 +201,46 @@ def _parse_holdings_from_text(text: str) -> list[dict]:
     return []
 
 
+def fetch_parqet_tags(access_token: str, portfolio_id: str) -> dict[str, list[str]] | None:
+    """Tags je Position ({ISIN/Kuerzel: [Tag, ...]}) aus der Parqet Connect API.
+    Der MCP-Server liefert keine Tags. None = Abruf fehlgeschlagen (nicht: keine Tags)."""
+    try:
+        resp = http.get(f"{CONNECT_BASE}/portfolios/{portfolio_id}/holdings",
+                        headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
+                        timeout=30)
+        resp.raise_for_status()
+        tags = {}
+        for item in resp.json()["items"]:
+            asset = item.get("asset") or {}
+            key = (asset.get("isin") or asset.get("symbol") or "").upper().strip()
+            if key:
+                tags[key] = sorted(t["name"].strip() for t in item.get("tags") or [] if t["name"].strip())
+        return tags
+    except Exception as e:
+        print(f"[Parqet] ⚠️ Tags nicht abrufbar: {str(e)[:150]}")
+        return None
+
+
+def assign_tabs(holdings: list[dict], pf_name: str, tags: dict[str, list[str]] | None,
+                previous: dict[str, str]) -> None:
+    """Setzt h["portfolio_name"] (= Tab im Dashboard).
+    Portfolio ohne Tags: Portfolio-Name. Mit Tags: Tag-Name, ungetaggte Positionen in UNTAGGED_TAB.
+    Tags nicht abrufbar: bisherigen Tab behalten, damit ein API-Ausfall nichts umsortiert."""
+    def key(h):
+        return str(h.get("identifier") or "").upper().strip()
+
+    # Nur gehaltene Positionen zaehlen: ein Tag an einer verkauften Aktie soll kein Portfolio aufteilen
+    uses_tags = bool(tags) and any(tags.get(key(h)) for h in holdings if key(h))
+    for h in holdings:
+        if tags is None:
+            h["portfolio_name"] = previous.get(key(h)) or pf_name
+        elif uses_tags:
+            own = tags.get(key(h))
+            h["portfolio_name"] = own[0] if own else UNTAGGED_TAB
+        else:
+            h["portfolio_name"] = pf_name
+
+
 def fetch_parqet_holdings(access_token: str) -> list[dict]:
     if not access_token:
         print("[Parqet] ❌ FEHLER: Kein Access Token vorhanden!")
@@ -252,6 +294,9 @@ def fetch_parqet_holdings(access_token: str) -> list[dict]:
             # Step 2: For each portfolio, query holdings
             print(f"[Parqet] Prüfe ob 'parqet_query_portfolio' in Tools: {'parqet_query_portfolio' in tool_names}")
             if "parqet_query_portfolio" in tool_names:
+                with get_db() as db:
+                    previous_tabs = {r["ticker"]: r["portfolio_name"] for r in
+                                     db.execute("SELECT ticker, portfolio_name FROM holdings").fetchall()}
                 for portfolio in portfolios:
                     if not isinstance(portfolio, dict):
                         continue
@@ -292,14 +337,12 @@ def fetch_parqet_holdings(access_token: str) -> list[dict]:
                                 print(f"[Parqet]   Keys: {list(holdings[0].keys())}")
                                 print(f"[Parqet]   Daten: {json.dumps(holdings[0], indent=2)[:1500]}")  # Erste 1500 Zeichen
 
-                            # Add portfolio name to each holding
-                            enriched = 0
-                            for h in holdings:
-                                if isinstance(h, dict):
-                                    h["portfolio_name"] = pf_name
-                                    enriched += 1
+                            # Tab zuordnen: Tag aus Parqet, sonst Portfolio-Name
+                            holdings = [h for h in holdings if isinstance(h, dict)]
+                            assign_tabs(holdings, pf_name, fetch_parqet_tags(access_token, pf_id), previous_tabs)
                             all_holdings.extend(holdings)
-                            print(f"[Parqet]   ✓ {len(holdings)} Holdings hinzugefügt ({enriched} mit Portfolio-Name '{pf_name}')")
+                            tabs = sorted({h["portfolio_name"] for h in holdings})
+                            print(f"[Parqet]   ✓ {len(holdings)} Holdings aus '{pf_name}' hinzugefügt (Tabs: {tabs})")
                         else:
                             print(f"[Parqet]   ⚠️ Keine Holdings in dieser Antwort")
                     except Exception as e:

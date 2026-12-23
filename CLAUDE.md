@@ -70,6 +70,10 @@ das Bash-Tool liefert dabei faelschlich Exit 128. Zum Pushen PowerShell nutzen.
 - Der Chart "Historische Entwicklung" ist eine Rueckrechnung (heutige Stueckzahl x historischer Kurs,
   aktueller Wechselkurs), kein echter Kontoverlauf. Das ungenutzte Parqet-Tool `parqet_get_performance`
   waere der Weg zur echten Historie.
+- `holdings.portfolio_name` ist der Tab, nicht zwingend das Parqet-Portfolio: Hat ein Portfolio Tags an
+  gehaltenen Positionen, wird der Tag-Name zum Tab (`assign_tabs`), Ungetaggtes landet in "Nicht zugeordnet".
+  Mehrere Tags: der alphabetisch erste zaehlt. Tags kommen aus der Connect API (`connect.parqet.com`), der
+  MCP-Server liefert keine; Parqet-Ansichten sind nicht abrufbar. Faellt der Abruf aus, bleibt der alte Tab.
 - Portfolio-Namen enthalten Emojis, teils mit Zero-Width-Space (z. B. "📈​ Trading").
 - Krypto = Position ohne ISIN (Parqet liefert nur das Kuerzel, `is_crypto`). Waehrung immer USD, Marken in
   USD gespeichert (`annotations.target_currency`), Aktien-Marken weiter in EUR (target_currency leer).
